@@ -1,0 +1,314 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.1"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: shitdown-windows-x86_64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: shitdown-macos-arm64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact: shitdown-macos-x86_64
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: shitdown-linux-x86_64
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            artifact: shitdown-linux-arm64
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\work\shitdown | Out-Null
+          Set-Location C:\work\shitdown
+          git init
+          git remote add origin "https://x-access-token:${env:GH_TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch --depth 1 origin "${{ github.sha }}"
+          git checkout FETCH_HEAD
+
+      - name: Checkout (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/work/shitdown
+          cd /tmp/work/shitdown
+          git init
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch --depth 1 origin "${{ github.sha }}"
+          git checkout FETCH_HEAD
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgtk-3-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxdo-dev libpipewire-0.3-dev libclang-dev libayatana-appindicator3-dev \
+            libgbm-dev libegl1-mesa-dev rpm file fuse libfuse2
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build & Package Windows (.msi + Inno Setup .exe + portable .zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-Location C:\work\shitdown
+          cargo build --release --target ${{ matrix.target }}
+          New-Item -ItemType Directory -Force -Path C:\work\dist | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\shitdown.exe" "C:\work\dist\shitdown.exe"
+          Compress-Archive -Path "C:\work\dist\shitdown.exe", "README.md" -DestinationPath "C:\work\dist\${{ matrix.artifact }}.zip" -Force
+
+          # 1. Inno Setup .exe installer
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "C:\work\shitdown\packaging\windows\shitdown.iss"
+
+          # 2. Native Windows .msi installer (WiX v5 — Welcome / Change / Repair / Remove)
+          dotnet tool install --global wix --version 5.0.2
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+          wix build -arch x64 -ext WixToolset.UI.wixext "C:\work\shitdown\packaging\windows\shitdown.wxs" -o "C:\work\dist\${{ matrix.artifact }}.msi"
+
+      - name: Build & Package macOS (.app bundle inside .dmg)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cd /tmp/work/shitdown
+          cargo build --release --target ${{ matrix.target }}
+          mkdir -p /tmp/work/dist /tmp/work/dmg/shitdown.app/Contents/MacOS /tmp/work/dmg/shitdown.app/Contents/Resources
+          cp "target/${{ matrix.target }}/release/shitdown" /tmp/work/dmg/shitdown.app/Contents/MacOS/shitdown
+          chmod +x /tmp/work/dmg/shitdown.app/Contents/MacOS/shitdown
+          cp assets/favicon.svg /tmp/work/dmg/shitdown.app/Contents/Resources/favicon.svg
+
+          # Build native multi-resolution AppIcon.icns for macOS Finder / Dock / System Settings
+          ICONSET=/tmp/work/AppIcon.iconset
+          mkdir -p "$ICONSET"
+          for sz in 16 32 128 256 512; do
+            sips -z $sz $sz assets/macos_icon_1024.png --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+            sz2=$((sz * 2))
+            sips -z $sz2 $sz2 assets/macos_icon_1024.png --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$ICONSET" -o /tmp/work/dmg/shitdown.app/Contents/Resources/AppIcon.icns
+
+          cat > /tmp/work/dmg/shitdown.app/Contents/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>shitdown</string>
+            <key>CFBundleDisplayName</key><string>shitdown</string>
+            <key>CFBundleIdentifier</key><string>cc.shitdown.app</string>
+            <key>CFBundleVersion</key><string>0.1.1</string>
+            <key>CFBundleShortVersionString</key><string>0.1.1</string>
+            <key>CFBundleExecutable</key><string>shitdown</string>
+            <key>CFBundleIconFile</key><string>AppIcon</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>LSUIElement</key><true/>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSScreenCaptureUsageDescription</key><string>shitdown needs Screen Recording permission to capture your screen.</string>
+          </dict>
+          </plist>
+          PLIST
+          codesign --force --deep --sign - --identifier cc.shitdown.app /tmp/work/dmg/shitdown.app
+          ln -s /Applications /tmp/work/dmg/Applications
+          hdiutil create -volname "shitdown" -srcfolder /tmp/work/dmg -ov -format UDZO "/tmp/work/dist/${{ matrix.artifact }}.dmg"
+
+      - name: Build & Package Linux (.deb + .rpm + .AppImage + .tar.gz)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cd /tmp/work/shitdown
+          cargo build --release --target ${{ matrix.target }}
+          mkdir -p /tmp/work/dist
+          cp "target/${{ matrix.target }}/release/shitdown" /tmp/work/dist/shitdown
+          chmod +x /tmp/work/dist/shitdown
+          tar -czf "/tmp/work/dist/${{ matrix.artifact }}.tar.gz" -C /tmp/work/dist shitdown
+
+          DEB_ARCH="amd64"
+          RPM_ARCH="x86_64"
+          APPIMAGE_ARCH="x86_64"
+          if [ "${{ matrix.target }}" = "aarch64-unknown-linux-gnu" ]; then
+            DEB_ARCH="arm64"
+            RPM_ARCH="aarch64"
+            APPIMAGE_ARCH="aarch64"
+          fi
+
+          # 1. Build .deb package (Debian / Ubuntu)
+          mkdir -p /tmp/work/deb/DEBIAN /tmp/work/deb/usr/bin /tmp/work/deb/usr/share/applications /tmp/work/deb/etc/xdg/autostart /tmp/work/deb/usr/share/icons/hicolor/scalable/apps /tmp/work/deb/usr/share/icons/hicolor/256x256/apps
+          cp /tmp/work/dist/shitdown /tmp/work/deb/usr/bin/shitdown
+          cp assets/favicon.svg /tmp/work/deb/usr/share/icons/hicolor/scalable/apps/shitdown.svg
+          cp assets/icon_256.png /tmp/work/deb/usr/share/icons/hicolor/256x256/apps/shitdown.png
+          cat > /tmp/work/deb/DEBIAN/control <<CTRL
+          Package: shitdown
+          Version: 0.1.1
+          Section: graphics
+          Priority: optional
+          Architecture: ${DEB_ARCH}
+          Maintainer: shitdown.cc <admin@shitdown.cc>
+          Description: Fast native Rust screenshot & annotation tool with upload to shitdown.cc
+          CTRL
+          cat > /tmp/work/deb/usr/share/applications/shitdown.desktop <<'DESK'
+          [Desktop Entry]
+          Name=shitdown
+          Comment=capture. edit. share.
+          Exec=/usr/bin/shitdown
+          Icon=shitdown
+          Terminal=false
+          Type=Application
+          Categories=Graphics;
+          DESK
+          cp /tmp/work/deb/usr/share/applications/shitdown.desktop /tmp/work/deb/etc/xdg/autostart/shitdown.desktop
+          dpkg-deb --build /tmp/work/deb "/tmp/work/dist/${{ matrix.artifact }}.deb"
+
+          # 2. Build .rpm package (Fedora / RHEL / openSUSE)
+          mkdir -p /tmp/work/rpm/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cat > /tmp/work/rpm/SPECS/shitdown.spec <<'SPEC'
+          Name:           shitdown
+          Version:        0.1.1
+          Release:        1
+          Summary:        Fast native Rust screenshot & annotation tool with upload to shitdown.cc
+          License:        AGPL-3.0-only
+          URL:            https://shitdown.cc
+
+          %description
+          capture. edit. share. — Fast native Rust screenshot & annotation software.
+
+          %install
+          mkdir -p %{buildroot}/usr/bin %{buildroot}/usr/share/applications %{buildroot}/etc/xdg/autostart %{buildroot}/usr/share/icons/hicolor/scalable/apps %{buildroot}/usr/share/icons/hicolor/256x256/apps
+          install -m 755 /tmp/work/dist/shitdown %{buildroot}/usr/bin/shitdown
+          install -m 644 /tmp/work/deb/usr/share/applications/shitdown.desktop %{buildroot}/usr/share/applications/shitdown.desktop
+          install -m 644 /tmp/work/deb/etc/xdg/autostart/shitdown.desktop %{buildroot}/etc/xdg/autostart/shitdown.desktop
+          install -m 644 /tmp/work/shitdown/assets/favicon.svg %{buildroot}/usr/share/icons/hicolor/scalable/apps/shitdown.svg
+          install -m 644 /tmp/work/shitdown/assets/icon_256.png %{buildroot}/usr/share/icons/hicolor/256x256/apps/shitdown.png
+
+          %files
+          /usr/bin/shitdown
+          /usr/share/applications/shitdown.desktop
+          /etc/xdg/autostart/shitdown.desktop
+          /usr/share/icons/hicolor/scalable/apps/shitdown.svg
+          /usr/share/icons/hicolor/256x256/apps/shitdown.png
+          SPEC
+          rpmbuild --define "_topdir /tmp/work/rpm" -bb /tmp/work/rpm/SPECS/shitdown.spec
+          cp /tmp/work/rpm/RPMS/${RPM_ARCH}/shitdown-*.rpm "/tmp/work/dist/${{ matrix.artifact }}.rpm"
+
+          # 3. Build universal .AppImage (x86_64 & aarch64)
+          mkdir -p /tmp/work/AppDir/usr/bin /tmp/work/AppDir/usr/share/icons/hicolor/256x256/apps /tmp/work/AppDir/usr/share/metainfo
+          cp /tmp/work/dist/shitdown /tmp/work/AppDir/usr/bin/shitdown
+          cp /tmp/work/deb/usr/share/applications/shitdown.desktop /tmp/work/AppDir/shitdown.desktop
+          cp assets/icon_256.png /tmp/work/AppDir/shitdown.png
+          ln -sf shitdown.png /tmp/work/AppDir/.DirIcon
+          cp assets/icon_256.png /tmp/work/AppDir/usr/share/icons/hicolor/256x256/apps/shitdown.png
+          cat > /tmp/work/AppDir/usr/share/metainfo/cc.shitdown.app.appdata.xml <<'META'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <component type="desktop-application">
+            <id>cc.shitdown.app</id>
+            <name>shitdown</name>
+            <summary>Fast native screenshot and annotation tool</summary>
+            <description>
+              <p>Fast native Rust screenshot and annotation tool with direct upload to shitdown.cc.</p>
+            </description>
+            <launchable type="desktop-id">shitdown.desktop</launchable>
+            <metadata_license>CC0-1.0</metadata_license>
+            <project_license>AGPL-3.0-only</project_license>
+            <developer id="cc.shitdown">
+              <name>shitdown.cc</name>
+            </developer>
+            <content_rating type="oars-1.1" />
+            <url type="homepage">https://shitdown.cc</url>
+          </component>
+          META
+          cat > /tmp/work/AppDir/AppRun <<'RUN'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "${0}")")"
+          exec "${HERE}/usr/bin/shitdown" "$@"
+          RUN
+          chmod +x /tmp/work/AppDir/AppRun
+          curl -fsSL -o /tmp/work/appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${APPIMAGE_ARCH}.AppImage"
+          chmod +x /tmp/work/appimagetool
+          ARCH=${APPIMAGE_ARCH} /tmp/work/appimagetool --appimage-extract-and-run /tmp/work/AppDir "/tmp/work/dist/${{ matrix.artifact }}.AppImage"
+
+          rm /tmp/work/dist/shitdown
+
+      - name: Upload Windows assets
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            C:\work\dist\${{ matrix.artifact }}.msi
+            C:\work\dist\shitdown-setup-x86_64.exe
+            C:\work\dist\${{ matrix.artifact }}.zip
+
+      - name: Upload macOS assets
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: /tmp/work/dist/${{ matrix.artifact }}.dmg
+
+      - name: Upload Linux assets
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            /tmp/work/dist/${{ matrix.artifact }}.deb
+            /tmp/work/dist/${{ matrix.artifact }}.rpm
+            /tmp/work/dist/${{ matrix.artifact }}.AppImage
+            /tmp/work/dist/${{ matrix.artifact }}.tar.gz
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt and per-file .sha256sum
+        working-directory: /tmp/release-assets
+        run: |
+          for f in *; do
+            sha256sum "$f" > "${f}.sha256sum"
+          done
+          sha256sum $(ls | grep -v '\.sha256sum$') > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          name: "shitdown. ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          generate_release_notes: true
+          files: /tmp/release-assets/*

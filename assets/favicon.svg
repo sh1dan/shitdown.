@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="820" fill="none" viewBox="-0.2 -1.5 75 75">
+  <g transform="skewX(-12) scale(0.9)">
+    <g stroke-width="14" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path stroke="#CAFF40" d="M 40,20 L 20,20 L 20,60 L 40,60 L 40,40 L 20,40" />
+      <path stroke="#96C212" d="M 60,20 L 80,20 L 80,60" />
+    </g>
+  </g>
+</svg>

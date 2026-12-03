@@ -1,0 +1,33 @@
+[package]
+name = "shitdown"
+version = "0.1.1"
+edition = "2024"
+license = "AGPL-3.0-only"
+
+[dependencies]
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+egui_extras = { version = "0.33", default-features = false, features = ["svg"] }
+resvg = "0.45"
+xcap = "0.9"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "multipart", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+rfd = "0.15"
+arboard = "3"
+tray-icon = "0.27"
+global-hotkey = "0.10"
+serde_json = "1"
+chrono = "0.4"
+imageproc = { version = "0.25", default-features = false }
+ab_glyph = "0.2"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
