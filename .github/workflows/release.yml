@@ -22,21 +22,23 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: shitdown-windows-x86_64
+            platform: windows-x86_64
           - os: macos-latest
             target: aarch64-apple-darwin
-            artifact: shitdown-macos-arm64
+            platform: macos-arm64
           - os: macos-latest
             target: x86_64-apple-darwin
-            artifact: shitdown-macos-x86_64
+            platform: macos-x86_64
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact: shitdown-linux-x86_64
+            platform: linux-x86_64
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-            artifact: shitdown-linux-arm64
+            platform: linux-arm64
 
     runs-on: ${{ matrix.os }}
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - name: Checkout (Windows)
         if: runner.os == 'Windows'
@@ -81,28 +83,34 @@ jobs:
         shell: pwsh
         run: |
           Set-Location C:\work\shitdown
+          $ver = $env:RELEASE_TAG.TrimStart('v')
+          $base = "shitdown-$ver-${{ matrix.platform }}"
           cargo build --release --target ${{ matrix.target }}
           New-Item -ItemType Directory -Force -Path C:\work\dist | Out-Null
           Copy-Item "target\${{ matrix.target }}\release\shitdown.exe" "C:\work\dist\shitdown.exe"
-          Compress-Archive -Path "C:\work\dist\shitdown.exe", "README.md" -DestinationPath "C:\work\dist\${{ matrix.artifact }}.zip" -Force
+          Compress-Archive -Path "C:\work\dist\shitdown.exe", "README.md" -DestinationPath "C:\work\dist\$base.zip" -Force
 
           # 1. Inno Setup .exe installer
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc "C:\work\shitdown\packaging\windows\shitdown.iss"
+          Move-Item -Force "C:\work\dist\shitdown-setup-x86_64.exe" "C:\work\dist\shitdown-$ver-setup-x86_64.exe"
 
           # 2. Native Windows .msi installer (WiX v5 — Welcome / Change / Repair / Remove)
           dotnet tool install --global wix --version 5.0.2
           $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
           wix extension add -g WixToolset.UI.wixext/5.0.2
           wix extension add -g WixToolset.Util.wixext/5.0.2
-          wix build -arch x64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext "C:\work\shitdown\packaging\windows\shitdown.wxs" -o "C:\work\dist\${{ matrix.artifact }}.msi"
+          wix build -arch x64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext "C:\work\shitdown\packaging\windows\shitdown.wxs" -o "C:\work\dist\$base.msi"
+          Remove-Item "C:\work\dist\shitdown.exe"
 
       - name: Build & Package macOS (.app bundle inside .dmg)
         if: runner.os == 'macOS'
         shell: bash
         run: |
           cd /tmp/work/shitdown
+          VER="${RELEASE_TAG#v}"
+          BASE="shitdown-${VER}-${{ matrix.platform }}"
           cargo build --release --target ${{ matrix.target }}
           mkdir -p /tmp/work/dist /tmp/work/dmg/shitdown.app/Contents/MacOS /tmp/work/dmg/shitdown.app/Contents/Resources
           cp "target/${{ matrix.target }}/release/shitdown" /tmp/work/dmg/shitdown.app/Contents/MacOS/shitdown
@@ -121,18 +129,20 @@ jobs:
           cp packaging/macos/Info.plist /tmp/work/dmg/shitdown.app/Contents/Info.plist
           codesign --force --deep --sign - --identifier cc.shitdown.app /tmp/work/dmg/shitdown.app
           ln -s /Applications /tmp/work/dmg/Applications
-          hdiutil create -volname "shitdown" -srcfolder /tmp/work/dmg -ov -format UDZO "/tmp/work/dist/${{ matrix.artifact }}.dmg"
+          hdiutil create -volname "shitdown" -srcfolder /tmp/work/dmg -ov -format UDZO "/tmp/work/dist/${BASE}.dmg"
 
       - name: Build & Package Linux (.deb + .rpm + .AppImage + .tar.gz)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           cd /tmp/work/shitdown
+          VER="${RELEASE_TAG#v}"
+          BASE="shitdown-${VER}-${{ matrix.platform }}"
           cargo build --release --target ${{ matrix.target }}
           mkdir -p /tmp/work/dist
           cp "target/${{ matrix.target }}/release/shitdown" /tmp/work/dist/shitdown
           chmod +x /tmp/work/dist/shitdown
-          tar -czf "/tmp/work/dist/${{ matrix.artifact }}.tar.gz" -C /tmp/work/dist shitdown
+          tar -czf "/tmp/work/dist/${BASE}.tar.gz" -C /tmp/work/dist shitdown
 
           DEB_ARCH="amd64"
           RPM_ARCH="x86_64"
@@ -152,13 +162,13 @@ jobs:
           tr -d '\r' < packaging/debian/shitdown.desktop > /tmp/work/deb/usr/share/applications/shitdown.desktop
           cp /tmp/work/deb/usr/share/applications/shitdown.desktop /tmp/work/deb/etc/xdg/autostart/shitdown.desktop
           tr -d '\r' < packaging/flatpak/cc.shitdown.app.appdata.xml > /tmp/work/deb/usr/share/metainfo/cc.shitdown.app.appdata.xml
-          dpkg-deb --build /tmp/work/deb "/tmp/work/dist/${{ matrix.artifact }}.deb"
+          dpkg-deb --build /tmp/work/deb "/tmp/work/dist/${BASE}.deb"
 
           # 2. Build .rpm package (Fedora / RHEL / openSUSE)
           mkdir -p /tmp/work/rpm/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
           tr -d '\r' < packaging/rpm/shitdown.spec > /tmp/work/rpm/SPECS/shitdown.spec
           rpmbuild --define "_topdir /tmp/work/rpm" -bb /tmp/work/rpm/SPECS/shitdown.spec
-          cp /tmp/work/rpm/RPMS/${RPM_ARCH}/shitdown-*.rpm "/tmp/work/dist/${{ matrix.artifact }}.rpm"
+          cp /tmp/work/rpm/RPMS/${RPM_ARCH}/shitdown-*.rpm "/tmp/work/dist/${BASE}.rpm"
 
           # 3. Build universal .AppImage (x86_64 & aarch64)
           mkdir -p /tmp/work/AppDir/usr/bin /tmp/work/AppDir/usr/share/icons/hicolor/256x256/apps /tmp/work/AppDir/usr/share/metainfo
@@ -172,7 +182,7 @@ jobs:
           chmod +x /tmp/work/AppDir/AppRun
           curl -fsSL -o /tmp/work/appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${APPIMAGE_ARCH}.AppImage"
           chmod +x /tmp/work/appimagetool
-          ARCH=${APPIMAGE_ARCH} /tmp/work/appimagetool --appimage-extract-and-run /tmp/work/AppDir "/tmp/work/dist/${{ matrix.artifact }}.AppImage"
+          ARCH=${APPIMAGE_ARCH} /tmp/work/appimagetool --appimage-extract-and-run /tmp/work/AppDir "/tmp/work/dist/${BASE}.AppImage"
 
           rm /tmp/work/dist/shitdown
 
@@ -180,29 +190,22 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: |
-            C:\work\dist\${{ matrix.artifact }}.msi
-            C:\work\dist\shitdown-setup-x86_64.exe
-            C:\work\dist\${{ matrix.artifact }}.zip
+          name: shitdown-${{ matrix.platform }}
+          path: C:\work\dist\shitdown-*
 
       - name: Upload macOS assets
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: /tmp/work/dist/${{ matrix.artifact }}.dmg
+          name: shitdown-${{ matrix.platform }}
+          path: /tmp/work/dist/shitdown-*.dmg
 
       - name: Upload Linux assets
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: |
-            /tmp/work/dist/${{ matrix.artifact }}.deb
-            /tmp/work/dist/${{ matrix.artifact }}.rpm
-            /tmp/work/dist/${{ matrix.artifact }}.AppImage
-            /tmp/work/dist/${{ matrix.artifact }}.tar.gz
+          name: shitdown-${{ matrix.platform }}
+          path: /tmp/work/dist/shitdown-*
 
   publish:
     needs: build
