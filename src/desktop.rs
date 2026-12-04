@@ -179,18 +179,27 @@ pub fn parse_hotkey(value: &str) -> Result<HotKey, String> {
 
 pub struct Desktop {
     pub _tray: TrayIcon,
+    menu: Menu,
+    update_item: MenuItem,
+    update_shown: bool,
+    upd_rx: Receiver<String>,
     pub manager: GlobalHotKeyManager,
     pub hotkey: Option<HotKey>,
     events: Receiver<Action>,
 }
 
 impl Desktop {
-    pub fn new(ctx: &egui::Context, shortcut: &str) -> Result<(Self, Option<String>), String> {
+    pub fn new(
+        ctx: &egui::Context,
+        shortcut: &str,
+        auto_check_updates: bool,
+    ) -> Result<(Self, Option<String>), String> {
         let menu = Menu::new();
         let (tx, rx) = mpsc::channel();
         let mut menu_actions = Vec::new();
 
         // System tray menu
+        let update_item = MenuItem::new("Update available", false, None);
         let take = MenuItem::new("Take Screenshot", true, None);
         let launcher = MenuItem::new("Open Launcher", true, None);
         let history = MenuItem::new("Upload History", true, None);
@@ -215,6 +224,7 @@ impl Desktop {
             .map_err(|e| e.to_string())?;
         menu.append(&quit).map_err(|e| e.to_string())?;
 
+        menu_actions.push((update_item.id().clone(), Action::Update));
         menu_actions.push((take.id().clone(), Action::Capture));
         menu_actions.push((launcher.id().clone(), Action::Launcher));
         menu_actions.push((history.id().clone(), Action::History));
@@ -255,7 +265,7 @@ impl Desktop {
         let pixels = app_icon_rgba();
         let tray = TrayIconBuilder::new()
             .with_tooltip("shitdown")
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(menu.clone()))
             .with_menu_on_left_click(cfg!(target_os = "macos"))
             .with_icon(tray_icon::Icon::from_rgba(pixels, 32, 32).map_err(|e| e.to_string())?)
             .build()
@@ -301,9 +311,29 @@ impl Desktop {
             }
         }));
 
+        let (upd_tx, upd_rx) = mpsc::channel::<String>();
+        if auto_check_updates {
+            let ctx_upd = ctx.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                loop {
+                    if let Some(tag) = check_latest_release() {
+                        let _ = upd_tx.send(tag);
+                        ctx_upd.request_repaint();
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(30 * 60));
+                }
+            });
+        }
+
         Ok((
             Self {
                 _tray: tray,
+                menu,
+                update_item,
+                update_shown: false,
+                upd_rx,
                 manager,
                 hotkey: registered,
                 events: rx,
@@ -312,7 +342,20 @@ impl Desktop {
         ))
     }
 
-    pub fn poll_actions(&self) -> Vec<Action> {
+    pub fn poll_actions(&mut self) -> Vec<Action> {
+        if !self.update_shown
+            && let Ok(tag) = self.upd_rx.try_recv()
+        {
+            self.update_shown = true;
+            self.update_item
+                .set_text(format!("Update available ({tag})"));
+            self.update_item.set_enabled(true);
+            let _ = self.menu.prepend(&PredefinedMenuItem::separator());
+            let _ = self.menu.prepend(&self.update_item);
+            let _ = self
+                ._tray
+                .set_tooltip(Some(format!("shitdown — Update available ({tag})")));
+        }
         self.events.try_iter().collect()
     }
 
@@ -538,21 +581,26 @@ pub fn run_win32_daemon(
         }
     }));
 
-    // Optional one-shot background update check (wakes the Win32 loop if a new release exists)
+    // Background update check: once 3s after launch, then every 30 min until a newer release is found.
     let (upd_tx, upd_rx) = mpsc::channel::<String>();
     if auto_check_updates {
         let tid = unsafe { GetCurrentThreadId() };
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(3));
-            if let Some(tag) = check_latest_release() {
-                let _ = upd_tx.send(tag);
-                unsafe {
-                    PostThreadMessageW(tid, 0x0400 + 77, 0, 0);
+            loop {
+                if let Some(tag) = check_latest_release() {
+                    let _ = upd_tx.send(tag);
+                    unsafe {
+                        PostThreadMessageW(tid, 0x0400 + 77, 0, 0);
+                    }
+                    break;
                 }
+                std::thread::sleep(std::time::Duration::from_secs(30 * 60));
             }
         });
     }
 
+    let mut update_shown = false;
     let mut msg = Msg {
         hwnd: 0,
         message: 0,
@@ -568,7 +616,8 @@ pub fn run_win32_daemon(
         while GetMessageW(&mut msg, 0, 0, 0) > 0 {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
-            if let Ok(tag) = upd_rx.try_recv() {
+            if !update_shown && let Ok(tag) = upd_rx.try_recv() {
+                update_shown = true;
                 update_item.set_text(format!("Update available ({tag})"));
                 update_item.set_enabled(true);
                 let _ = menu.prepend(&PredefinedMenuItem::separator());

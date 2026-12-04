@@ -3,7 +3,7 @@
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="shitdown"
            Manufacturer="shitdown.cc"
-           Version="0.1.1.0"
+           Version="0.1.2.0"
            UpgradeCode="8F67B9C1-5D4A-4C7A-9B83-5A7D0A0C6767"
            Scope="perMachine">
 

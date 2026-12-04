@@ -1,5 +1,5 @@
 Name:           shitdown
-Version:        0.1.1
+Version:        0.1.2
 Release:        1
 Summary:        Fast native Rust screenshot & annotation tool with upload to shitdown.cc
 License:        AGPL-3.0-only

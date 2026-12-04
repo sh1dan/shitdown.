@@ -1,7 +1,7 @@
 [Setup]
 AppId={{8F67B9C1-5D4A-4C7A-9B83-5A7D0A0C6767}
 AppName=shitdown
-AppVersion=0.1.1
+AppVersion=0.1.2
 AppMutex=Local\shitdown_tray_daemon_v1
 CloseApplications=yes
 AppPublisher=shitdown.cc

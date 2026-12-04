@@ -320,7 +320,7 @@ impl App {
         let (desktop, tray_warn) = if standalone_ui {
             (None, None)
         } else {
-            match Desktop::new(&cc.egui_ctx, &settings.hotkey) {
+            match Desktop::new(&cc.egui_ctx, &settings.hotkey, settings.auto_check_updates) {
                 Ok((d, warn)) => {
                     debug_log(&format!(
                         "[INIT] Desktop OK hotkey={:?} warn={warn:?}",
@@ -662,7 +662,7 @@ impl App {
 
         let actions: Vec<Action> = self
             .desktop
-            .as_ref()
+            .as_mut()
             .map(Desktop::poll_actions)
             .unwrap_or_default();
 
