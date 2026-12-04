@@ -10,11 +10,14 @@
     <h4>capture. edit. share. — Fast, native Rust screenshot software with direct upload to <a href="https://shitdown.cc">shitdown.cc</a>.</h4>
   </p>
   <p>
-    <a href="https://github.com/sh1dan/shitdown./actions/workflows/ci.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/sh1dan/shitdown%2E/ci.yml?branch=main&label=ci" alt="CI Build Status" />
+    <a href="https://github.com/sh1dan/shitdown./actions/workflows/Linux-pack.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/sh1dan/shitdown%2E/Linux-pack.yml?branch=main&label=gnu%2Flinux" alt="GNU/Linux Build Status" />
     </a>
-    <a href="https://github.com/sh1dan/shitdown./actions/workflows/release.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/sh1dan/shitdown%2E/release.yml?label=release" alt="Release Build Status" />
+    <a href="https://github.com/sh1dan/shitdown./actions/workflows/Windows-pack.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/sh1dan/shitdown%2E/Windows-pack.yml?branch=main&label=windows" alt="Windows Build Status" />
+    </a>
+    <a href="https://github.com/sh1dan/shitdown./actions/workflows/MacOS-pack.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/sh1dan/shitdown%2E/MacOS-pack.yml?branch=main&label=macos" alt="macOS Build Status" />
     </a>
     <a href="https://github.com/sh1dan/shitdown./releases">
       <img src="https://img.shields.io/github/v/release/sh1dan/shitdown%2E" alt="Latest Release" />

@@ -11,14 +11,18 @@
                   DowngradeErrorMessage="A newer version of shitdown is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
-    <!-- Gracefully close running shitdown.exe (and terminate after 2s if an older build ignores WM_CLOSE) -->
-    <util:CloseApplication Id="CloseShitdown"
-                           Target="shitdown.exe"
-                           CloseMessage="yes"
-                           EndSessionMessage="yes"
-                           Timeout="2"
-                           TerminateProcess="0"
-                           RebootPrompt="no" />
+    <!-- Close any running shitdown.exe BEFORE InstallValidate (graceful WM_CLOSE first,
+         then force-kill fallback for older builds) so Restart Manager never hangs for 30s. -->
+    <Property Id="WixQuietExecCmdLine"
+              Value='cmd.exe /c "taskkill /IM shitdown.exe &gt;nul 2&gt;&amp;1 &amp; ping -n 2 127.0.0.1 &gt;nul &amp; taskkill /F /IM shitdown.exe &gt;nul 2&gt;&amp;1"' />
+    <CustomAction Id="CloseRunningShitdown"
+                  BinaryRef="Wix4UtilCA_X64"
+                  DllEntry="WixQuietExec"
+                  Execute="immediate"
+                  Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="CloseRunningShitdown" Before="InstallValidate" />
+    </InstallExecuteSequence>
 
     <Icon Id="AppIcon.ico" SourceFile="C:\work\shitdown\packaging\windows\shitdown.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
