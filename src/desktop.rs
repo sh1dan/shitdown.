@@ -355,6 +355,21 @@ pub fn run_win32_daemon(
         pt: Point,
         lprivate: u32,
     }
+    #[repr(C)]
+    struct WndClassExW {
+        cb_size: u32,
+        style: u32,
+        wnd_proc: unsafe extern "system" fn(isize, u32, usize, isize) -> isize,
+        cls_extra: i32,
+        wnd_extra: i32,
+        instance: isize,
+        icon: isize,
+        cursor: isize,
+        background: isize,
+        menu_name: *const u16,
+        class_name: *const u16,
+        icon_sm: isize,
+    }
     #[link(name = "user32")]
     unsafe extern "system" {
         fn GetMessageW(lp_msg: *mut Msg, hwnd: isize, min: u32, max: u32) -> i32;
@@ -362,11 +377,88 @@ pub fn run_win32_daemon(
         fn DispatchMessageW(lp_msg: *const Msg) -> isize;
         fn PostQuitMessage(exit_code: i32);
         fn PostThreadMessageW(thread_id: u32, msg: u32, wparam: usize, lparam: isize) -> i32;
+        fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+        fn RegisterClassExW(wc: *const WndClassExW) -> u16;
+        fn CreateWindowExW(
+            ex_style: u32,
+            class_name: *const u16,
+            window_name: *const u16,
+            style: u32,
+            x: i32,
+            y: i32,
+            w: i32,
+            h: i32,
+            parent: isize,
+            menu: isize,
+            instance: isize,
+            param: *const std::ffi::c_void,
+        ) -> isize;
+        fn DestroyWindow(hwnd: isize) -> i32;
     }
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetCurrentThreadId() -> u32;
+        fn GetModuleHandleW(module_name: *const u16) -> isize;
     }
+
+    // Hidden top-level window that responds cleanly to WM_CLOSE / WM_QUERYENDSESSION /
+    // WM_ENDSESSION so Windows Installer (Restart Manager), Inno Setup, and OS shutdown
+    // close shitdown cleanly in <10ms without hanging or leaving ghost tray icons.
+    unsafe extern "system" fn shutdown_wnd_proc(
+        hwnd: isize,
+        msg: u32,
+        wparam: usize,
+        lparam: isize,
+    ) -> isize {
+        const WM_CLOSE: u32 = 0x0010;
+        const WM_QUERYENDSESSION: u32 = 0x0011;
+        const WM_ENDSESSION: u32 = 0x0016;
+        match msg {
+            WM_QUERYENDSESSION => 1,
+            WM_CLOSE | WM_ENDSESSION => {
+                unsafe {
+                    PostQuitMessage(0);
+                }
+                0
+            }
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    let cls: Vec<u16> = "shitdown_daemon_wnd\0".encode_utf16().collect();
+    let title: Vec<u16> = "shitdown\0".encode_utf16().collect();
+    let shutdown_hwnd = unsafe {
+        let hinst = GetModuleHandleW(std::ptr::null());
+        let wc = WndClassExW {
+            cb_size: std::mem::size_of::<WndClassExW>() as u32,
+            style: 0,
+            wnd_proc: shutdown_wnd_proc,
+            cls_extra: 0,
+            wnd_extra: 0,
+            instance: hinst,
+            icon: 0,
+            cursor: 0,
+            background: 0,
+            menu_name: std::ptr::null(),
+            class_name: cls.as_ptr(),
+            icon_sm: 0,
+        };
+        RegisterClassExW(&wc);
+        CreateWindowExW(
+            0,
+            cls.as_ptr(),
+            title.as_ptr(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            hinst,
+            std::ptr::null(),
+        )
+    };
 
     let menu = Menu::new();
     let (tx, rx) = mpsc::channel();
@@ -490,7 +582,12 @@ pub fn run_win32_daemon(
                 }
             }
         }
+        if shutdown_hwnd != 0 {
+            DestroyWindow(shutdown_hwnd);
+        }
     }
+    // Notify caller to clean up any child windows even when exited via WM_CLOSE / WM_ENDSESSION.
+    let _ = on_action(Action::Quit);
     Ok(())
 }
 

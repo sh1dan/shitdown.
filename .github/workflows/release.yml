@@ -95,7 +95,8 @@ jobs:
           dotnet tool install --global wix --version 5.0.2
           $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
           wix extension add -g WixToolset.UI.wixext/5.0.2
-          wix build -arch x64 -ext WixToolset.UI.wixext "C:\work\shitdown\packaging\windows\shitdown.wxs" -o "C:\work\dist\${{ matrix.artifact }}.msi"
+          wix extension add -g WixToolset.Util.wixext/5.0.2
+          wix build -arch x64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext "C:\work\shitdown\packaging\windows\shitdown.wxs" -o "C:\work\dist\${{ matrix.artifact }}.msi"
 
       - name: Build & Package macOS (.app bundle inside .dmg)
         if: runner.os == 'macOS'

@@ -1,5 +1,6 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="shitdown"
            Manufacturer="shitdown.cc"
            Version="0.1.1.0"
@@ -9,6 +10,15 @@
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of shitdown is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Gracefully close running shitdown.exe (and terminate after 2s if an older build ignores WM_CLOSE) -->
+    <util:CloseApplication Id="CloseShitdown"
+                           Target="shitdown.exe"
+                           CloseMessage="yes"
+                           EndSessionMessage="yes"
+                           Timeout="2"
+                           TerminateProcess="0"
+                           RebootPrompt="no" />
 
     <Icon Id="AppIcon.ico" SourceFile="C:\work\shitdown\packaging\windows\shitdown.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
