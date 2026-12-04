@@ -1,0 +1,8 @@
+Package: shitdown
+Version: 0.1.1
+Section: graphics
+Priority: optional
+Architecture: @ARCH@
+Maintainer: shitdown.cc <admin@shitdown.cc>
+Homepage: https://shitdown.cc
+Description: Fast native Rust screenshot & annotation tool with upload to shitdown.cc

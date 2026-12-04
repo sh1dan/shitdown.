@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>cc.shitdown.app</id>
+  <name>shitdown</name>
+  <summary>Fast native screenshot and annotation tool</summary>
+  <description>
+    <p>Fast native Rust screenshot and annotation tool with direct upload to shitdown.cc.</p>
+  </description>
+  <launchable type="desktop-id">shitdown.desktop</launchable>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <developer id="cc.shitdown">
+    <name>shitdown.cc</name>
+  </developer>
+  <content_rating type="oars-1.1" />
+  <url type="homepage">https://shitdown.cc</url>
+</component>

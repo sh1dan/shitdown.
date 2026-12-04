@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=shitdown
+Comment=capture. edit. share.
+Exec=/usr/bin/shitdown
+Icon=shitdown
+Terminal=false
+Type=Application
+Categories=Graphics;

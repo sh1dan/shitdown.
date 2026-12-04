@@ -1,0 +1,33 @@
+app-id: cc.shitdown.app
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: shitdown
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  - --talk-name=org.freedesktop.portal.Desktop
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --filesystem=xdg-pictures
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/shitdown/cargo
+modules:
+  - name: shitdown
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --offline
+      - install -Dm755 target/release/shitdown /app/bin/shitdown
+      - install -Dm644 packaging/debian/shitdown.desktop /app/share/applications/cc.shitdown.app.desktop
+      - install -Dm644 packaging/flatpak/cc.shitdown.app.appdata.xml /app/share/metainfo/cc.shitdown.app.appdata.xml
+      - install -Dm644 assets/favicon.svg /app/share/icons/hicolor/scalable/apps/cc.shitdown.app.svg
+      - install -Dm644 assets/icon_256.png /app/share/icons/hicolor/256x256/apps/cc.shitdown.app.png
+    sources:
+      - type: dir
+        path: ../..
